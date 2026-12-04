@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AccountService {
@@ -48,8 +49,9 @@ public class AccountService {
     }
 
     // 刪除戶口（餘額必須為 0）
+    @Transactional
     public void deleteAccount(Long id) {
-        Account account = getAccount(id);
+        Account account = getAccountForUpdate(id);
         if (account.getBalance() > 0) {
             throw new BankingException(
                 "Cannot delete an account with a balance of " + account.getBalance()
@@ -60,11 +62,12 @@ public class AccountService {
     }
 
     // 存款
+    @Transactional
     public Account deposit(Long id, double amount) {
         if (amount <= 0) {
             throw new BankingException("Deposit amount must be greater than 0", "INVALID_AMOUNT");
         }
-        Account account = getAccount(id);
+        Account account = getAccountForUpdate(id);
         account.setBalance(account.getBalance() + amount);
         accountRepository.save(account);
         saveTransaction(null, id, amount, "DEPOSIT");
@@ -72,11 +75,12 @@ public class AccountService {
     }
 
     // 提款
+    @Transactional
     public Account withdraw(Long id, double amount) {
         if (amount <= 0) {
             throw new BankingException("Withdraw amount must be greater than 0", "INVALID_AMOUNT");
         }
-        Account account = getAccount(id);
+        Account account = getAccountForUpdate(id);
         if (account.getBalance() < amount) {
             throw new BankingException(
                 "Insufficient balance. Current balance: " + account.getBalance(), 
@@ -89,6 +93,7 @@ public class AccountService {
     }
 
     // 轉帳
+    @Transactional
     public Account transfer(Long fromId, Long toId, double amount) {
         if (amount <= 0) {
             throw new BankingException("Transfer amount must be greater than 0", "INVALID_AMOUNT");
@@ -96,8 +101,11 @@ public class AccountService {
         if (fromId.equals(toId)) {
             throw new BankingException("Cannot transfer to the same account", "SAME_ACCOUNT");
         }
-        Account fromAccount = getAccount(fromId);
-        Account toAccount = getAccount(toId);
+        Account first  = getAccountForUpdate(Math.min(fromId, toId));
+        Account second = getAccountForUpdate(Math.max(fromId, toId));
+        Account fromAccount = fromId.equals(first.getId()) ? first : second;
+        Account toAccount   = fromId.equals(first.getId()) ? second : first;
+
         if (fromAccount.getBalance() < amount) {
             throw new BankingException(
                 "Insufficient balance. Current balance: " + fromAccount.getBalance(),
@@ -127,4 +135,12 @@ public class AccountService {
         transaction.setTimestamp(LocalDateTime.now());
         transactionRepository.save(transaction);
     }
+
+    private Account getAccountForUpdate(Long id) {
+        return accountRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new BankingException(
+                    "Account not found with id: " + id, "ACCOUNT_NOT_FOUND"));
+    }
+
+    
 }
