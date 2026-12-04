@@ -14,6 +14,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.validation.annotation.Validated;
 import java.util.List;
 import jakarta.validation.constraints.Size;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/accounts")
@@ -57,5 +59,11 @@ public class AccountController {
     @GetMapping("/{id}/transactions")
     public List<Transaction> getTransactionHistory(@PathVariable Long id) {
         return accountService.getTransactionHistory(id);
+    }
+
+    @DeleteMapping("/{id}")
+    public Map<String, String> deleteAccount(@PathVariable Long id) {
+        accountService.deleteAccount(id);
+        return Map.of("message", "Account deleted successfully");
     }
 }

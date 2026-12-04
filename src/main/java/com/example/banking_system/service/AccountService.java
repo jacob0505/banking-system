@@ -25,6 +25,9 @@ public class AccountService {
         if (ownerName == null || ownerName.trim().isEmpty()) {
             throw new BankingException("Owner name cannot be empty", "INVALID_OWNER_NAME");
         }
+        if (accountRepository.existsByOwnerNameIgnoreCase(ownerName.trim())) {
+            throw new BankingException("An account for this owner already exists", "DUPLICATE_OWNER");
+        }
         Account account = new Account();
         account.setOwnerName(ownerName);
         account.setAccountNumber(UUID.randomUUID().toString().substring(0, 8).toUpperCase());
@@ -42,6 +45,18 @@ public class AccountService {
         return accountRepository.findById(id)
                 .orElseThrow(() -> new BankingException(
                     "Account not found with id: " + id, "ACCOUNT_NOT_FOUND"));
+    }
+
+    // 刪除戶口（餘額必須為 0）
+    public void deleteAccount(Long id) {
+        Account account = getAccount(id);
+        if (account.getBalance() > 0) {
+            throw new BankingException(
+                "Cannot delete an account with a balance of " + account.getBalance()
+                + ". Please withdraw or transfer the money first.",
+                "ACCOUNT_NOT_EMPTY");
+        }
+        accountRepository.delete(account);
     }
 
     // 存款
