@@ -16,6 +16,7 @@ import java.util.List;
 import jakarta.validation.constraints.Size;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import java.util.Map;
+import org.springframework.web.bind.annotation.RequestHeader;
 
 @RestController
 @RequestMapping("/api/accounts")
@@ -52,8 +53,9 @@ public class AccountController {
     }
 
     @PostMapping("/transfer")
-    public Account transfer(@RequestParam Long fromId, @RequestParam Long toId, @RequestParam double amount) {
-        return accountService.transfer(fromId, toId, amount);
+    public Account transfer(@RequestParam Long fromId, @RequestParam Long toId, @RequestParam double amount,
+                            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
+        return accountService.transfer(fromId, toId, amount, idempotencyKey);
     }
 
     @GetMapping("/{id}/transactions")

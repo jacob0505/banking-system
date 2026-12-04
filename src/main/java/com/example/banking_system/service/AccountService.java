@@ -70,7 +70,7 @@ public class AccountService {
         Account account = getAccountForUpdate(id);
         account.setBalance(account.getBalance() + amount);
         accountRepository.save(account);
-        saveTransaction(null, id, amount, "DEPOSIT");
+        saveTransaction(null, id, amount, "DEPOSIT", null);
         return account;
     }
 
@@ -88,23 +88,30 @@ public class AccountService {
         }
         account.setBalance(account.getBalance() - amount);
         accountRepository.save(account);
-        saveTransaction(id, null, amount, "WITHDRAW");
+        saveTransaction(id, null, amount, "WITHDRAW", null);
         return account;
     }
 
     // 轉帳
     @Transactional
-    public Account transfer(Long fromId, Long toId, double amount) {
+    public Account transfer(Long fromId, Long toId, double amount, String idempotencyKey) {
         if (amount <= 0) {
             throw new BankingException("Transfer amount must be greater than 0", "INVALID_AMOUNT");
         }
         if (fromId.equals(toId)) {
             throw new BankingException("Cannot transfer to the same account", "SAME_ACCOUNT");
         }
+        String key = (idempotencyKey == null || idempotencyKey.isBlank()) ? null : idempotencyKey.trim();
+
         Account first  = getAccountForUpdate(Math.min(fromId, toId));
         Account second = getAccountForUpdate(Math.max(fromId, toId));
         Account fromAccount = fromId.equals(first.getId()) ? first : second;
         Account toAccount   = fromId.equals(first.getId()) ? second : first;
+
+        // 這個 key 已經處理過：直接回傳，不再扣款
+        if (key != null && transactionRepository.findByIdempotencyKey(key).isPresent()) {
+            return fromAccount;
+        }
 
         if (fromAccount.getBalance() < amount) {
             throw new BankingException(
@@ -115,7 +122,7 @@ public class AccountService {
         toAccount.setBalance(toAccount.getBalance() + amount);
         accountRepository.save(fromAccount);
         accountRepository.save(toAccount);
-        saveTransaction(fromId, toId, amount, "TRANSFER");
+        saveTransaction(fromId, toId, amount, "TRANSFER", key);
         return fromAccount;
     }
 
@@ -126,13 +133,14 @@ public class AccountService {
     }
 
     // 儲存交易記錄
-    private void saveTransaction(Long fromId, Long toId, double amount, String type) {
+    private void saveTransaction(Long fromId, Long toId, double amount, String type, String idempotencyKey) {
         Transaction transaction = new Transaction();
         transaction.setFromAccountId(fromId);
         transaction.setToAccountId(toId);
         transaction.setAmount(amount);
         transaction.setType(type);
         transaction.setTimestamp(LocalDateTime.now());
+        transaction.setIdempotencyKey(idempotencyKey);
         transactionRepository.save(transaction);
     }
 
