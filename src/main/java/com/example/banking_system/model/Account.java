@@ -20,7 +20,14 @@ public class Account {
     @Min(value = 0, message = "Balance cannot be negative")
     private double balance;
 
+    // 戶口擁有者的登入 username（用來隔離每個 user 的資料）
+    @Column(name = "owner_username")
+    private String ownerUsername;
+
     // Getters
+    public String getOwnerUsername() { return ownerUsername; }
+    public void setOwnerUsername(String ownerUsername) { this.ownerUsername = ownerUsername; }
+
     public Long getId() { return id; }
     public String getOwnerName() { return ownerName; }
     public String getAccountNumber() { return accountNumber; }

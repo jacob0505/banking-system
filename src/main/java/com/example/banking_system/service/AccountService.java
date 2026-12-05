@@ -21,37 +21,39 @@ public class AccountService {
     @Autowired
     private TransactionRepository transactionRepository;
 
-    // 開戶
-    public Account createAccount(String ownerName) {
+    // 開戶（戶口綁定到目前登入的 user）
+    public Account createAccount(String ownerName, String username) {
         if (ownerName == null || ownerName.trim().isEmpty()) {
             throw new BankingException("Owner name cannot be empty", "INVALID_OWNER_NAME");
         }
-        if (accountRepository.existsByOwnerNameIgnoreCase(ownerName.trim())) {
-            throw new BankingException("An account for this owner already exists", "DUPLICATE_OWNER");
+        if (accountRepository.existsByOwnerUsernameAndOwnerNameIgnoreCase(username, ownerName.trim())) {
+            throw new BankingException("You already have an account for this owner", "DUPLICATE_OWNER");
         }
         Account account = new Account();
-        account.setOwnerName(ownerName);
+        account.setOwnerName(ownerName.trim());
+        account.setOwnerUsername(username);
         account.setAccountNumber(UUID.randomUUID().toString().substring(0, 8).toUpperCase());
         account.setBalance(0.0);
         return accountRepository.save(account);
     }
 
-    // 查看所有戶口
-    public List<Account> getAllAccounts() {
-        return accountRepository.findAll();
+    // 查看自己的所有戶口
+    public List<Account> getAccountsByUser(String username) {
+        return accountRepository.findByOwnerUsername(username);
     }
 
-    // 查看單一戶口
-    public Account getAccount(Long id) {
-        return accountRepository.findById(id)
-                .orElseThrow(() -> new BankingException(
-                    "Account not found with id: " + id, "ACCOUNT_NOT_FOUND"));
+    // 查看單一戶口（必須是自己的）
+    public Account getAccount(Long id, String username) {
+        Account account = accountRepository.findById(id)
+                .orElseThrow(() -> accountNotFound(id));
+        checkOwner(account, username);
+        return account;
     }
 
     // 刪除戶口（餘額必須為 0）
     @Transactional
-    public void deleteAccount(Long id) {
-        Account account = getAccountForUpdate(id);
+    public void deleteAccount(Long id, String username) {
+        Account account = getOwnedAccountForUpdate(id, username);
         if (account.getBalance() > 0) {
             throw new BankingException(
                 "Cannot delete an account with a balance of " + account.getBalance()
@@ -63,11 +65,11 @@ public class AccountService {
 
     // 存款
     @Transactional
-    public Account deposit(Long id, double amount) {
+    public Account deposit(Long id, double amount, String username) {
         if (amount <= 0) {
             throw new BankingException("Deposit amount must be greater than 0", "INVALID_AMOUNT");
         }
-        Account account = getAccountForUpdate(id);
+        Account account = getOwnedAccountForUpdate(id, username);
         account.setBalance(account.getBalance() + amount);
         accountRepository.save(account);
         saveTransaction(null, id, amount, "DEPOSIT", null);
@@ -76,11 +78,11 @@ public class AccountService {
 
     // 提款
     @Transactional
-    public Account withdraw(Long id, double amount) {
+    public Account withdraw(Long id, double amount, String username) {
         if (amount <= 0) {
             throw new BankingException("Withdraw amount must be greater than 0", "INVALID_AMOUNT");
         }
-        Account account = getAccountForUpdate(id);
+        Account account = getOwnedAccountForUpdate(id, username);
         if (account.getBalance() < amount) {
             throw new BankingException(
                 "Insufficient balance. Current balance: " + account.getBalance(), 
@@ -92,9 +94,9 @@ public class AccountService {
         return account;
     }
 
-    // 轉帳
+    // 轉帳（付款戶口必須是自己的；收款戶口可以是任何人的）
     @Transactional
-    public Account transfer(Long fromId, Long toId, double amount, String idempotencyKey) {
+    public Account transfer(Long fromId, Long toId, double amount, String idempotencyKey, String username) {
         if (amount <= 0) {
             throw new BankingException("Transfer amount must be greater than 0", "INVALID_AMOUNT");
         }
@@ -107,6 +109,9 @@ public class AccountService {
         Account second = getAccountForUpdate(Math.max(fromId, toId));
         Account fromAccount = fromId.equals(first.getId()) ? first : second;
         Account toAccount   = fromId.equals(first.getId()) ? second : first;
+
+        // 付款戶口必須屬於目前登入的 user
+        checkOwner(fromAccount, username);
 
         // 這個 key 已經處理過：直接回傳，不再扣款
         if (key != null && transactionRepository.findByIdempotencyKey(key).isPresent()) {
@@ -126,9 +131,9 @@ public class AccountService {
         return fromAccount;
     }
 
-    // 查看交易記錄
-    public List<Transaction> getTransactionHistory(Long accountId) {
-        getAccount(accountId);
+    // 查看交易記錄（只能看自己戶口的）
+    public List<Transaction> getTransactionHistory(Long accountId, String username) {
+        getAccount(accountId, username);
         return transactionRepository.findByFromAccountIdOrToAccountId(accountId, accountId);
     }
 
@@ -146,9 +151,23 @@ public class AccountService {
 
     private Account getAccountForUpdate(Long id) {
         return accountRepository.findByIdForUpdate(id)
-                .orElseThrow(() -> new BankingException(
-                    "Account not found with id: " + id, "ACCOUNT_NOT_FOUND"));
+                .orElseThrow(() -> accountNotFound(id));
     }
 
-    
+    private Account getOwnedAccountForUpdate(Long id, String username) {
+        Account account = getAccountForUpdate(id);
+        checkOwner(account, username);
+        return account;
+    }
+
+    // 不是自己的戶口：回傳「找不到」，不透露該戶口是否存在
+    private void checkOwner(Account account, String username) {
+        if (account.getOwnerUsername() == null || !account.getOwnerUsername().equals(username)) {
+            throw accountNotFound(account.getId());
+        }
+    }
+
+    private BankingException accountNotFound(Long id) {
+        return new BankingException("Account not found with id: " + id, "ACCOUNT_NOT_FOUND");
+    }
 }
